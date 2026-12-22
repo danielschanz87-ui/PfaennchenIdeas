@@ -160,6 +160,10 @@
       <label class="label" for="groqKey">Groq API key</label>
       <input type="password" id="groqKey" placeholder="gsk_…" autocomplete="off">
     </div>
+    <div style="margin-top:12px">
+      <label class="label" for="groqModel">Groq model ID</label>
+      <input id="groqModel" placeholder="qwen/qwen3.6-27b" autocomplete="off" autocapitalize="off">
+    </div>
     <p class="tip">Stored only on this iPhone. Anthropic keys: console.anthropic.com. Groq keys: console.groq.com.</p>
   </section>
 
@@ -227,6 +231,8 @@ $('apiKey').value = localStorage.getItem('raclette.apiKey') || '';
 $('apiKey').onchange = e => localStorage.setItem('raclette.apiKey', e.target.value.trim());
 $('groqKey').value = localStorage.getItem('raclette.groqKey') || '';
 $('groqKey').onchange = e => localStorage.setItem('raclette.groqKey', e.target.value.trim());
+$('groqModel').value = localStorage.getItem('raclette.groqModel') || '';
+$('groqModel').onchange = e => localStorage.setItem('raclette.groqModel', e.target.value.trim());
 $('settings').hidden = !!(localStorage.getItem('raclette.apiKey') || localStorage.getItem('raclette.groqKey'));
 $('toggleSettings').onclick = () => { $('settings').hidden = !$('settings').hidden; };
 
@@ -267,9 +273,15 @@ const PROVIDERS = {
   groq:   { keyStore: 'raclette.groqKey', model: 'qwen/qwen3.6-27b' }
 };
 
+function modelFor(provider) {
+  const custom = provider === 'groq' ? localStorage.getItem('raclette.groqModel') : '';
+  return custom || PROVIDERS[provider].model;
+}
+
 async function callModel(content, maxTokens) {
   const provider = localStorage.getItem('raclette.provider') || 'claude';
   const cfg = PROVIDERS[provider];
+  const model = modelFor(provider);
   const key = localStorage.getItem(cfg.keyStore);
   if (!key) throw new Error(`Add your ${provider === 'groq' ? 'Groq' : 'Anthropic'} API key in Settings first (⚙︎).`);
 
@@ -283,11 +295,14 @@ async function callModel(content, maxTokens) {
         'anthropic-version': '2023-06-01',
         'anthropic-dangerous-direct-browser-access': 'true'
       },
-      body: JSON.stringify({ model: cfg.model, max_tokens: maxTokens, system: SYSTEM,
+      body: JSON.stringify({ model, max_tokens: maxTokens, system: SYSTEM,
         messages: [{ role: 'user', content }] })
     });
     if (res.status === 401) throw new Error('The API key was rejected. Check it in Settings.');
-    if (!res.ok) throw new Error(`API error ${res.status}. Please try again.`);
+    if (!res.ok) {
+      const detail = await res.text();
+      throw new Error(`API error ${res.status}: ${detail.slice(0, 200)}`);
+    }
     const data = await res.json();
     text = data.content.filter(b => b.type === 'text').map(b => b.text).join('');
   } else {
@@ -298,11 +313,14 @@ async function callModel(content, maxTokens) {
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: cfg.model, max_tokens: maxTokens,
+      body: JSON.stringify({ model, max_tokens: maxTokens,
         messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: parts }] })
     });
     if (res.status === 401) throw new Error('The Groq key was rejected. Check it in Settings.');
-    if (!res.ok) throw new Error(`Groq error ${res.status}. Please try again.`);
+    if (!res.ok) {
+      const detail = await res.text();
+      throw new Error(`Groq error ${res.status} (model "${model}"): ${detail.slice(0, 200)}`);
+    }
     const data = await res.json();
     text = data.choices[0].message.content;
   }

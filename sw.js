@@ -1,4 +1,4 @@
-const CACHE = 'pfaennchen-v4';
+const CACHE = 'pfaennchen-v5';
 const ASSETS = ['./', './index.html', './manifest.webmanifest',
   './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 
